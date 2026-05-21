@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
+import { motion, AnimatePresence } from 'motion/react';
+import { toPng } from 'html-to-image';
 
 // --- 遊戲常數 ---
 const BALL_TYPES = ['🔴', '🟡', '🔵', '🟢', '⚪'];
@@ -24,12 +26,51 @@ const BallGame: React.FC = () => {
   const [particles, setParticles] = useState<Particle[]>([]);
   const [isMuted, setIsMuted] = useState(false);
   const [flash, setFlash] = useState(false);
-  const [shake, setShake] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
+  const [showCertificate, setShowCertificate] = useState(false);
+  const [nickname, setNickname] = useState('');
   const [nextBeadsQueue, setNextBeadsQueue] = useState<string[]>([]);
+  const [cellSize, setCellSize] = useState(48);
   
   const particleIdRef = useRef(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const gridContainerRef = useRef<HTMLDivElement>(null);
+  const certRef = useRef<HTMLDivElement>(null);
+
+  const exportCertificate = async () => {
+    if (certRef.current) {
+      try {
+        const dataUrl = await toPng(certRef.current, { 
+          cacheBust: true,
+          style: {
+            transform: 'scale(1)',
+            transformOrigin: 'top left'
+          }
+        });
+        const link = document.createElement('a');
+        link.download = `榮譽獎狀-${nickname || '無名英雄'}.png`;
+        link.href = dataUrl;
+        link.click();
+      } catch (err) {
+        console.error('Export failed', err);
+      }
+    }
+  };
+
+  // --- 監聽視窗大小調整棋盤 ---
+  useEffect(() => {
+    const handleResize = () => {
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      // 根據螢幕寬度計算合適的格子大小，保留邊距
+      const availableWidth = Math.min(width - 64, 400); // 400 為最大寬度預留
+      const calculatedSize = Math.floor(availableWidth / COLS) - 4; // 減去間距
+      setCellSize(Math.max(calculatedSize, 40)); // 最小 40px
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // --- 計算自由色珠數 ---
   const getFreeCounts = (currentGrid: (string | null)[][]) => {
@@ -82,9 +123,11 @@ const BallGame: React.FC = () => {
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = (isBig ? 5 : 2) + Math.random() * 5;
+      const sizeFactor = cellSize + 6; // cell size + gap
       newParticles.push({
         id: particleIdRef.current++,
-        x: c * 50 + 25, y: r * 50 + 25,
+        x: c * sizeFactor + cellSize / 2, 
+        y: r * sizeFactor + cellSize / 2,
         vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
         color: color === '🔴' ? '#ff5e7d' : color === '🟡' ? '#fbbf24' : color === '🔵' ? '#3b82f6' : color === '🟢' ? '#22c55e' : '#f8fafc',
         life: 100, size: 3 + Math.random() * 4, rotation: Math.random() * 360
@@ -193,7 +236,6 @@ const BallGame: React.FC = () => {
 
   const triggerSettlement = (finalGrid: (string | null)[][]) => {
     setGameState('SETTLEMENT');
-    setShake(true);
     setFlash(true);
     finalGrid.forEach((row, r) => {
       row.forEach((cell, c) => {
@@ -206,9 +248,9 @@ const BallGame: React.FC = () => {
       });
     });
     setTimeout(() => {
-      setShake(false);
       setFlash(false);
       setGrid(Array(ROWS).fill(null).map(() => Array(COLS).fill(null)));
+      setShowCertificate(true);
     }, 2500);
   };
 
@@ -305,6 +347,7 @@ const BallGame: React.FC = () => {
 
           if (finalGridForThisTurn.flat().filter(x => x).length >= ROWS * COLS) {
             setGameState('LOSE');
+            setTimeout(() => setShowCertificate(true), 1000);
           }
         }
       }
@@ -324,6 +367,7 @@ const BallGame: React.FC = () => {
     setSelected(null);
     setParticles([]);
     setShowInstructions(false);
+    setShowCertificate(false);
   };
 
   useEffect(() => {
@@ -335,100 +379,188 @@ const BallGame: React.FC = () => {
   const isDanger = totalOccupied > (ROWS * COLS * 0.7);
 
   return (
-    <div className={`min-h-screen bg-neutral-950 text-white flex flex-col items-center justify-start p-4 font-sans overflow-hidden transition-transform duration-75 ${shake ? 'animate-shake' : ''}`}>
-      <div className={`fixed inset-0 bg-white pointer-events-none transition-opacity duration-300 z-50 ${flash ? 'opacity-40' : 'opacity-0'}`} />
+    <div className={`h-[100dvh] bg-neutral-950 text-white flex flex-col items-center justify-start p-4 font-sans overflow-hidden transition-transform duration-75`}>
+      <div className={`fixed inset-0 bg-white pointer-events-none transition-opacity duration-300 z-50 ${flash ? 'opacity-30' : 'opacity-0'}`} />
 
       {/* 遊戲說明 Modal */}
-      {showInstructions && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-300">
-          <div className="bg-neutral-900 border-2 border-neutral-700 p-8 rounded-3xl max-w-sm w-full shadow-2xl overflow-y-auto max-h-[80vh]">
-            <h2 className="text-3xl font-black text-yellow-500 mb-6 border-b border-neutral-800 pb-2">斜直橫消珠 說明</h2>
-            
-            <section className="space-y-6 text-base text-neutral-300">
-              <div>
-                <h3 className="text-lg text-white font-bold flex items-center gap-2 mb-1">🕹️ 基礎操作</h3>
-                <p>點選珠子並選擇通暢的空位移動。不能穿過其他珠子。</p>
-              </div>
-              
-              <div className="bg-neutral-800/50 p-4 rounded-xl border border-red-900/30">
-                <h3 className="text-lg text-red-400 font-bold flex items-center gap-2 mb-1">⚠️ 產球機制 (3/3)</h3>
-                <p>每次移動補充 <span className="text-white font-bold">3 球</span>。</p>
-                <p className="mt-1">若該步<span className="text-white font-bold">未消珠</span>，額外再加 <span className="text-white font-bold">3 球</span> (總計 6 球)！</p>
-                <p className="mt-2 text-xs opacity-70">💡 觀察「下次預覽」來規劃五消連線！</p>
-              </div>
-
-              <div>
-                <h3 className="text-lg text-cyan-400 font-bold flex items-center gap-2 mb-1">✨ 連線效果</h3>
-                <ul className="list-disc list-inside space-y-2">
-                  <li><span className="text-white">3 連珠</span>：基礎消除 (+100)</li>
-                  <li><span className="text-red-400">4 連珠</span>：獲得 <span className="text-white font-bold">炸彈</span>，點球退回自由區。</li>
-                  <li><span className="text-cyan-400">5+ 連珠</span>：獲得 <span className="text-white font-bold">閃光</span>，清空全場同色。</li>
-                </ul>
-              </div>
-
-              <div className="bg-neutral-800/50 p-4 rounded-xl border border-orange-900/30">
-                <h3 className="text-lg text-orange-400 font-bold flex items-center gap-2 mb-1">🔥 舞台結算</h3>
-                <p>當下方<span className="text-white font-bold">自由區</span>僅剩單色或全空時，觸發結算大爆炸！</p>
-              </div>
-            </section>
-
-            <button 
-              onClick={() => setShowInstructions(false)}
-              className="mt-8 w-full py-4 bg-yellow-500 text-black font-black text-xl rounded-xl hover:bg-yellow-400 active:scale-95 transition-all shadow-lg shadow-yellow-500/20"
+      <AnimatePresence>
+        {showInstructions && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/90 backdrop-blur-xl"
+          >
+            <motion.div 
+              initial={{ scale: 0.9, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              className="bg-neutral-900 border border-neutral-800 p-6 rounded-[2rem] max-w-sm w-full shadow-2xl overflow-y-auto max-h-[85vh] custom-scrollbar"
             >
-              了解！開始遊戲
-            </button>
-          </div>
-        </div>
-      )}
+              <h2 className="text-3xl font-black text-yellow-500 mb-6 border-b border-neutral-800 pb-2">斜直橫消珠 說明</h2>
+              
+              <section className="space-y-6 text-base text-neutral-300">
+                <div>
+                  <h3 className="text-lg text-white font-bold flex items-center gap-2 mb-1">🕹️ 基礎操作</h3>
+                  <p>點選珠子並選擇通暢的空位移動。不能穿過其他珠子。</p>
+                </div>
+                
+                <div className="bg-neutral-800/50 p-4 rounded-2xl border border-red-900/30">
+                  <h3 className="text-lg text-red-400 font-bold flex items-center gap-2 mb-1">⚠️ 產球機制</h3>
+                  <p>每次移動補充 <span className="text-white font-bold">3 球</span>。</p>
+                  <p className="mt-1">若該步<span className="text-white font-bold">未消珠</span>，額外再加 <span className="text-white font-bold">3 球</span>！</p>
+                  <p className="mt-2 text-xs opacity-70">💡 觀察「下次預覽」來規劃五消連線！</p>
+                </div>
 
-      <div className="w-full max-w-md flex justify-between items-center mb-6">
-        <div className="bg-neutral-900 px-5 py-3 rounded-xl border border-neutral-800 shadow-inner">
-          <div className="text-xs text-neutral-500 font-bold uppercase mb-1">SCORE</div>
-          <div className="text-3xl font-black text-yellow-500 tracking-wider leading-none">{score}</div>
+                <div>
+                  <h3 className="text-lg text-cyan-400 font-bold flex items-center gap-2 mb-1">✨ 連線效果</h3>
+                  <ul className="list-disc list-inside space-y-2">
+                    <li><span className="text-white">3 連珠</span>：基礎消除 (+100)</li>
+                    <li><span className="text-red-400">4 連珠</span>：獲得 <span className="text-white font-bold">炸彈</span></li>
+                    <li><span className="text-cyan-400">5+ 連珠</span>：獲得 <span className="text-white font-bold">閃光淨化</span></li>
+                  </ul>
+                </div>
+
+                <div className="bg-neutral-800/50 p-4 rounded-2xl border border-orange-900/30">
+                  <h3 className="text-lg text-orange-400 font-bold flex items-center gap-2 mb-1">🔥 舞台結算</h3>
+                  <p>當<span className="text-white font-bold">自由區</span>僅剩單色或全空時，觸發結算大爆炸！</p>
+                </div>
+              </section>
+
+              <button 
+                onClick={() => setShowInstructions(false)}
+                className="mt-8 w-full py-4 bg-yellow-500 text-black font-black text-xl rounded-2xl hover:bg-yellow-400 active:scale-95 transition-all shadow-lg shadow-yellow-500/20"
+              >
+                開始挑戰
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 結算獎狀 Modal */}
+      <AnimatePresence>
+        {showCertificate && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[110] flex items-center justify-center p-6 bg-black/95 backdrop-blur-2xl"
+          >
+            <motion.div 
+              ref={certRef}
+              initial={{ scale: 0.8, rotate: -2, y: 40 }}
+              animate={{ scale: 1, rotate: 0, y: 0 }}
+              className="relative bg-[#fdfcf0] border-[12px] border-[#c5a059] p-8 rounded-sm max-w-sm w-full shadow-[0_35px_60px_-15px_rgba(0,0,0,0.6)] text-neutral-900 flex flex-col items-center"
+            >
+              {/* 獎狀裝飾線條 */}
+              <div className="absolute inset-2 border-2 border-[#d4af37] pointer-events-none opacity-40" />
+              <div className="absolute top-4 left-4 text-4xl opacity-20 select-none">🏆</div>
+              <div className="absolute top-4 right-4 text-4xl opacity-20 select-none">🏆</div>
+              
+              <h2 className="text-4xl font-serif font-black text-[#8b4513] mb-2 tracking-widest text-center">榮譽獎狀</h2>
+              <div className="h-0.5 w-32 bg-[#c0c0c0] mb-8" />
+              
+              <div className="w-full space-y-6 text-center">
+                <div className="space-y-1">
+                  <p className="text-xs text-neutral-500 font-bold uppercase tracking-widest">獲得者</p>
+                  <input 
+                    type="text" 
+                    placeholder="輸入暱稱（大俠請留名）" 
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    className="w-full bg-transparent border-b-2 border-neutral-300 py-2 text-center text-2xl font-serif font-bold focus:outline-none focus:border-[#8b4513] transition-colors placeholder:text-neutral-300 placeholder:font-normal placeholder:text-lg"
+                  />
+                  <p className="text-[10px] text-neutral-400 mt-1 italic">暱稱可填可不填</p>
+                </div>
+
+                <div className="py-4 bg-[#f8f5e6] rounded-lg border border-[#e5e1cc]">
+                  <p className="text-xs text-[#8b4513]/60 font-bold uppercase mb-1">最終成就得分</p>
+                  <p className="text-5xl font-black text-[#8b4513] lining-nums tabular-nums font-serif">
+                    {score.toLocaleString()}
+                  </p>
+                </div>
+
+                <p className="text-sm leading-relaxed font-medium text-neutral-700 font-serif px-4">
+                  恭喜玩家 <span className="font-bold text-neutral-900 underline underline-offset-4">{nickname || '無名英雄'}</span>，在「斜直橫消珠：EX 模式」中展現出驚人的反應力與策略眼光，特頒此狀，以資鼓勵。
+                </p>
+
+                <div className="pt-8 w-full flex flex-col gap-3">
+                  <div className="flex gap-2">
+                    <button 
+                      onClick={exportCertificate}
+                      className="flex-1 py-3 bg-[#c5a059] text-white font-bold rounded-lg hover:bg-[#b08d4a] active:scale-95 transition-all shadow-md"
+                    >
+                      💾 下載獎狀
+                    </button>
+                    <button 
+                      onClick={initGame}
+                      className="flex-1 py-3 bg-[#8b4513] text-white font-bold rounded-lg hover:bg-[#723a10] active:scale-95 transition-all shadow-md"
+                    >
+                      🔄 重來一場
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-neutral-400 font-serif">發狀日期：{new Date().toLocaleDateString()}</p>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="w-full max-w-md flex justify-between items-center mb-2 sm:mb-4">
+        <div className="bg-neutral-900 px-3 py-1.5 rounded-xl border border-neutral-800 shadow-inner">
+          <div className="text-[9px] text-neutral-500 font-bold uppercase mb-0.5">SCORE</div>
+          <div className="text-xl font-black text-yellow-500 tracking-wider leading-none">{score}</div>
         </div>
-        <div className="text-center px-2">
-            <h1 className="text-3xl font-black italic tracking-tighter text-white drop-shadow-md leading-none mb-1">斜直橫消珠</h1>
-            <span className="text-xs bg-red-600 px-2.5 py-0.5 rounded-full font-bold">EX-MODE (3/3)</span>
+        <div className="text-center">
+            <h1 className="text-xl sm:text-2xl font-black italic tracking-tighter text-white leading-none mb-1">斜直橫消珠</h1>
+            <span className="text-[9px] bg-red-600 px-2 py-0.5 rounded-full font-bold">EX-MODE</span>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-1.5">
           <button 
             onClick={() => setShowInstructions(true)} 
-            className="w-12 h-12 bg-neutral-900 rounded-xl flex items-center justify-center border border-neutral-800 text-2xl shadow-md active:scale-95 text-cyan-500"
+            className="w-9 h-9 sm:w-10 sm:h-10 bg-neutral-900 rounded-xl flex items-center justify-center border border-neutral-800 text-lg shadow-md active:scale-95 text-cyan-500"
           >
             ❓
           </button>
-          <button onClick={() => setIsMuted(!isMuted)} className="w-12 h-12 bg-neutral-900 rounded-xl flex items-center justify-center border border-neutral-800 text-2xl shadow-md active:scale-95">
+          <button onClick={() => setIsMuted(!isMuted)} className="w-9 h-9 sm:w-10 sm:h-10 bg-neutral-900 rounded-xl flex items-center justify-center border border-neutral-800 text-lg shadow-md active:scale-95">
             {isMuted ? '🔇' : '🔔'}
           </button>
         </div>
       </div>
 
-      <div className="mb-4 h-14 flex items-center text-center max-w-[320px]">
-        {gameState === 'BOMBING' && <div className="text-red-400 font-bold animate-pulse text-lg">💣 請炸毀一顆珠子退回自由區</div>}
-        {gameState === 'SPARKLING' && <div className="text-cyan-400 font-bold animate-pulse text-lg">✨ 請選擇一色發動全場淨化</div>}
-        {gameState === 'SETTLEMENT' && <div className="text-orange-500 font-black animate-bounce text-2xl">🔥 自由區色盡！全場炸裂中 🔥</div>}
+      <div className="mb-1 sm:mb-2 h-6 flex items-center text-center">
+        {gameState === 'BOMBING' && <div className="text-red-400 font-bold animate-pulse text-sm">💣 炸毀一顆珠子退回自由區</div>}
+        {gameState === 'SPARKLING' && <div className="text-cyan-400 font-bold animate-pulse text-sm">✨ 選擇一色發動全場淨化</div>}
+        {gameState === 'SETTLEMENT' && <div className="text-orange-500 font-black animate-bounce text-lg">🔥 自由區色盡！全場炸裂 🔥</div>}
         {gameState === 'PLAYING' && (
-            <div className={`text-sm font-bold uppercase tracking-widest px-4 leading-tight transition-colors ${isDanger ? 'text-red-500 animate-pulse' : 'text-neutral-500'}`}>
-                {isDanger ? '⚠️ 警告：棋盤空間不足！' : ''}
+            <div className={`text-[10px] font-bold uppercase tracking-widest px-4 leading-tight transition-colors ${isDanger ? 'text-red-500 animate-pulse' : 'text-neutral-500'}`}>
+                {isDanger ? '⚠️ 棋盤空間不足！' : ''}
             </div>
         )}
       </div>
 
       {/* 下次產球預覽區 */}
-      <div className="mb-6 flex flex-col items-center">
-        <div className="text-[10px] font-black text-neutral-600 uppercase tracking-widest mb-2">下次產球預覽</div>
-        <div className="flex gap-2 bg-neutral-900/80 p-3 rounded-2xl border border-neutral-800 shadow-lg">
+      <div className="mb-2 sm:mb-4 flex flex-col items-center">
+        <div className="text-[9px] font-black text-neutral-600 uppercase tracking-widest mb-1">NEXT QUEUE</div>
+        <div className="flex gap-1 sm:gap-2 bg-neutral-900/80 p-1.5 sm:p-2 rounded-xl border border-neutral-800 shadow-lg">
           {nextBeadsQueue.slice(0, 6).map((color, idx) => (
-            <div key={idx} className={`w-10 h-10 bg-neutral-950 rounded-lg border border-neutral-800 flex items-center justify-center text-2xl transition-all duration-300 ${idx >= 3 ? 'opacity-40 scale-75' : 'scale-100 shadow-inner'}`}>
+            <div key={idx} className={`w-7 h-7 sm:w-9 sm:h-9 bg-neutral-950 rounded-lg border border-neutral-800 flex items-center justify-center text-lg sm:text-xl transition-all duration-300 ${idx >= 3 ? 'opacity-20 scale-75' : 'scale-100 shadow-inner'}`}>
               {color}
             </div>
           ))}
         </div>
       </div>
 
-      <div className="relative p-4 bg-neutral-900 rounded-[32px] border-2 border-neutral-800 shadow-2xl">
-        <div className="relative grid grid-cols-6 grid-rows-6 gap-1.5 w-[310px] h-[310px]">
+      <div className="relative p-1.5 sm:p-3 bg-neutral-900 rounded-[2rem] border-2 border-neutral-800 shadow-2xl touch-none">
+        <div 
+          ref={gridContainerRef}
+          className="relative grid grid-cols-6 grid-rows-6 gap-1 sm:gap-1.5"
+          style={{ 
+            width: `${cellSize * COLS + (COLS - 1) * (cellSize > 40 ? 6 : 4)}px`,
+            height: `${cellSize * ROWS + (ROWS - 1) * (cellSize > 40 ? 6 : 4)}px`
+          }}
+        >
           <div className="absolute inset-0 pointer-events-none z-40 overflow-visible">
             {particles.map(p => (
               <div key={p.id} style={{ left: p.x, top: p.y, width: p.size, height: p.size, backgroundColor: p.color, opacity: p.life / 100, transform: `translate(-50%, -50%) rotate(${p.rotation}deg)` }} className="absolute rounded-full shadow-lg" />
@@ -436,32 +568,36 @@ const BallGame: React.FC = () => {
           </div>
 
           {grid.map((row, r) => row.map((cell, c) => (
-            <div
+            <motion.div
               key={`${r}-${c}`}
+              whileTap={{ scale: 0.95 }}
               onClick={() => handleCellClick(r, c)}
-              className={`w-[48px] h-[48px] bg-neutral-950 rounded-xl border transition-all duration-200 flex items-center justify-center text-3xl cursor-pointer relative
-                ${selected?.r === r && selected?.c === c ? 'border-yellow-500 scale-105 shadow-[0_0_12px_rgba(250,204,21,0.5)] z-10' : 'border-neutral-900 hover:border-neutral-700'}
+              style={{ width: cellSize, height: cellSize, fontSize: `${cellSize * 0.6}px` }}
+              className={`bg-neutral-950 rounded-lg sm:rounded-xl border transition-all duration-200 flex items-center justify-center cursor-pointer relative
+                ${selected?.r === r && selected?.c === c ? 'border-yellow-500 scale-105 shadow-[0_0_12px_rgba(250,204,21,0.4)] z-10' : 'border-neutral-900 hover:border-neutral-700'}
                 ${gameState === 'BOMBING' && cell ? 'animate-pulse-red' : ''}
                 ${gameState === 'SPARKLING' && cell ? 'animate-pulse' : ''}
                 ${gameState === 'SETTLEMENT' && cell ? 'scale-150 opacity-0 duration-700' : ''}
               `}
             >
               {cell}
-              {!cell && <div className="w-1.5 h-1.5 bg-neutral-900 rounded-full" />}
-            </div>
+              {!cell && <div className="w-1 h-1 bg-neutral-800 rounded-full opacity-30" />}
+            </motion.div>
           )))}
         </div>
       </div>
 
-      <div className="mt-8 w-full max-w-sm flex flex-col items-center bg-neutral-900/50 p-6 rounded-3xl border border-neutral-800">
-        <div className="text-xs font-black text-neutral-600 uppercase tracking-widest mb-4">自由色珠剩餘（剩單色即結算）</div>
-        <div className="flex justify-around w-full">
+      <div className="mt-3 sm:mt-4 w-full max-w-sm flex flex-col items-center bg-neutral-900/40 p-2 sm:p-4 rounded-xl border border-neutral-800/50 mb-2">
+        <div className="text-[9px] font-black text-neutral-600 uppercase tracking-widest mb-2 sm:mb-3">FREE BUFFER</div>
+        <div className="grid grid-cols-5 gap-3 w-full">
           {BALL_TYPES.map(t => (
-            <div key={t} className="flex flex-col items-center">
-              <span className="text-2xl mb-2">{t}</span>
-              <div className="flex flex-col gap-1">
+            <div key={t} className="flex flex-col items-center gap-1">
+              <span className="text-base sm:text-xl leading-none">{t}</span>
+              <div className="flex gap-0.5 sm:gap-1">
                 {Array.from({ length: BUDGET_PER_COLOR }).map((_, i) => (
-                  <div key={i} className={`w-4 h-1.5 rounded-full ${i < (freeCounts[t] ?? 0) ? 'bg-neutral-400' : 'bg-neutral-800 opacity-20'}`} />
+                  <div key={i} className={`h-3 sm:h-4 w-1 sm:w-1.5 rounded-full ${i < (freeCounts[t] ?? 0) 
+                    ? (t === '🔴' ? 'bg-red-500' : t === '🟡' ? 'bg-yellow-500' : t === '🔵' ? 'bg-blue-500' : t === '🟢' ? 'bg-green-500' : 'bg-slate-200')
+                    : 'bg-neutral-800 opacity-10'}`} />
                 ))}
               </div>
             </div>
@@ -469,29 +605,13 @@ const BallGame: React.FC = () => {
         </div>
       </div>
 
-      <div className="mt-auto mb-8 flex flex-col items-center gap-6">
-        {(gameState === 'LOSE' || gameState === 'SETTLEMENT') && (
-          <div className="text-center animate-in fade-in slide-in-from-bottom duration-500 px-4">
-            <h2 className={`text-4xl font-black italic mb-3 ${gameState === 'SETTLEMENT' ? 'text-orange-500' : 'text-red-600'}`}>
-              {gameState === 'SETTLEMENT' ? '舞台全炸：達成結算！' : '任務失敗：全線崩潰'}
-            </h2>
-            <div className="text-yellow-500 font-black text-3xl mb-6">最終得分：{score}</div>
-            <button onClick={initGame} className="px-12 py-4 bg-white text-black font-black text-xl rounded-full shadow-2xl hover:bg-yellow-500 transition-colors active:scale-95">再戰一場 🔄</button>
-          </div>
-        )}
+      <div className="mt-auto mb-6 flex flex-col items-center gap-4">
         {gameState === 'PLAYING' && (
-           <button onClick={initGame} className="text-neutral-600 font-bold hover:text-neutral-400 text-sm tracking-widest uppercase transition-colors px-4 py-2 bg-neutral-900/30 rounded-full">重新洗牌</button>
+           <button onClick={initGame} className="text-neutral-600 font-bold hover:text-neutral-400 text-[10px] tracking-widest uppercase transition-colors px-6 py-2.5 bg-neutral-900/50 rounded-full border border-neutral-800/30">重新洗牌</button>
         )}
       </div>
 
       <style>{`
-        @keyframes shake {
-          0%, 100% { transform: translate(0, 0); }
-          25% { transform: translate(-1.5px, -1.5px); }
-          75% { transform: translate(1.5px, 1.5px); }
-        }
-        .animate-shake { animation: shake 0.1s infinite; }
-        
         @keyframes pulse-red { 0%, 100% { border-color: #ef4444; } 50% { border-color: #ffffff; } }
         .animate-pulse-red { animation: pulse-red 0.5s infinite; }
         
@@ -500,6 +620,17 @@ const BallGame: React.FC = () => {
         
         @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
         .animate-bounce { animation: bounce 0.4s infinite; }
+        
+        .custom-scrollbar::-webkit-scrollbar {
+          width: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+          background: #171717;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+          background: #404040;
+          border-radius: 10px;
+        }
       `}</style>
     </div>
   );

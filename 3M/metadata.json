@@ -1,6 +1,6 @@
-
 {
   "description": "斜直橫消珠：6x6 路徑規劃消球遊戲。🔴🟡🔵🟢⚪ 五色珠每種限額 6 顆。極致挑戰：基礎每步+3球，未消球則額外再抽3球（共6球）。核心規則：當自由區剩餘顏色僅剩單一時，將觸發連環爆炸與舞台結算！",
   "requestFramePermissions": [],
-  "name": "斜直橫消珠"
+  "name": "Remix: 斜直橫消珠",
+  "majorCapabilities": []
 }
